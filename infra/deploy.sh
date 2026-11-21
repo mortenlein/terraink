@@ -234,6 +234,13 @@ fi
 if [[ -n "$(git -C "$repo" status --porcelain --untracked-files=no)" ]]; then
   fail "uncommitted changes in $repo: commit them (the image is built from the commit)" 2
 fi
+# The probe joins the compose network to reach the tiles; on a fresh host it does not exist until
+# compose has started the tile service, and the probe would then fail with a misleading reason.
+if [[ -z "${DEPLOY_PROBE_CMD:-}" ]]; then
+  network="$(docker compose -f "$compose_file" config --format json | jq -r '.networks.default.name')"
+  docker network inspect "$network" >/dev/null 2>&1 \
+    || fail "no network $network: start the tiles first (docker compose -f infra/compose.yml up -d tiles)" 1
+fi
 full_sha="$(git -C "$repo" rev-parse HEAD)"
 sha="${full_sha:0:12}"
 tag="$R:$sha"
@@ -249,7 +256,7 @@ else
 fi
 new="$(img_id "$tag")"
 [[ -n "$new" ]] || fail "build finished without $tag" 5
-log "built $tag = $(short "$new")"
+[[ "$new" == "$tag_existed" ]] || log "built $tag = $(short "$new")"
 
 if [[ "$new" == "$cur" ]]; then
   log "$(short "$new") is already current: nothing to swap"

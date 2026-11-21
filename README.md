@@ -264,6 +264,7 @@ bun run dev                   # the editor alone, with Vite
 ```bash
 cp infra/.env.example infra/.env && chmod 600 infra/.env   # every value may stay empty
 infra/build-tiles.sh                                       # the tile data, once
+docker compose -f infra/compose.yml up -d tiles            # first time: the network the probe joins
 infra/deploy.sh                                            # build HEAD, probe it, swap 8215
 infra/deploy.sh --rollback                                 # back to the previous image (again: forward)
 infra/deploy.sh --status                                   # current, previous, what 8215 runs

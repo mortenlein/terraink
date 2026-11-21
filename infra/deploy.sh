@@ -18,8 +18,9 @@
 #   2. A tree with uncommitted changes to tracked files is refused: the image is built from the
 #      commit (`git archive HEAD | docker build -`), so the sha tag is exactly that commit, and an
 #      edit you meant to ship would silently not be in it. Untracked files are not in the archive.
-#   3. Build gable-maps:<sha>. If that image is already current, nothing moves (a rebuild of the
-#      live commit must not push the real previous out); the live service is verified and it ends.
+#   3. Build gable-maps:<sha>, or reuse it when it exists with this commit's revision label (a
+#      rebuild gets a new id). If that image is already current, nothing moves (deploying the live
+#      commit again must not push the real previous out); the live service is verified and it ends.
 #   4. Probe: the new image as a throwaway container (--rm, label com.gable.project=gable-maps-probe)
 #      on a free scratch port in 127.0.0.1:9000-9099, on the compose network so it reaches
 #      gable-maps-tiles, with the compose file's environment and memory limit. It gets no geocode
@@ -237,8 +238,15 @@ full_sha="$(git -C "$repo" rev-parse HEAD)"
 sha="${full_sha:0:12}"
 tag="$R:$sha"
 tag_existed="$(img_id "$tag")"
-log "building $tag from $full_sha"
-build "$tag" "$full_sha" || { [[ -z "$tag_existed" ]] && docker rmi "$tag" >/dev/null 2>&1 || true; fail "build failed (output above)" 5; }
+# A build is not reproducible (each gets a new created time, so a new id): an image this script
+# already built from this commit is reused, so deploying the live commit again moves nothing and
+# deploying the previous one goes back to that exact image.
+if [[ -n "$tag_existed" && "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tag")" == "$full_sha" ]]; then
+  log "reusing $tag = $(short "$tag_existed"), built from $full_sha"
+else
+  log "building $tag from $full_sha"
+  build "$tag" "$full_sha" || { [[ -z "$tag_existed" ]] && docker rmi "$tag" >/dev/null 2>&1 || true; fail "build failed (output above)" 5; }
+fi
 new="$(img_id "$tag")"
 [[ -n "$new" ]] || fail "build finished without $tag" 5
 log "built $tag = $(short "$new")"

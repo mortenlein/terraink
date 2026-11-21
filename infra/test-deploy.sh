@@ -63,7 +63,7 @@ cat > "$tmp/bin/build" <<EOF
 echo "\$1" >> "$tmp/built"
 if [[ -e "$tmp/build-same" ]]; then docker tag "$R:current" "\$1"; exit 0; fi
 [[ ! -e "$tmp/build-fails" ]] || { echo "bun fell over" >&2; exit 1; }
-printf 'FROM scratch\nLABEL gable.deploytest=%s gable.deploytest.sha=%s\n' "$$" "\$2" | docker build -q -t "\$1" - >/dev/null
+printf 'FROM scratch\nLABEL gable.deploytest=%s org.opencontainers.image.revision=%s\n' "$$" "\$2" | docker build -q -t "\$1" - >/dev/null
 EOF
 cat > "$tmp/bin/probe" <<EOF
 #!/usr/bin/env bash
@@ -153,8 +153,17 @@ check "the repository holds exactly current, previous and their sha tags" \
   test "$(docker images "$R" --format '{{.ID}}' | sort -u | wc -l)" = 2
 check "no dangling test image was left behind" test -z "$(docker images -q --filter dangling=true --filter "label=gable.deploytest=$$")"
 
-echo "rebuilding the live image moves nothing"
+echo "deploying the live commit again builds nothing and moves nothing"
+run_deploy
+check "exits 0" test "$rc" = 0
+check "says unchanged" grep -q '^deploy: OK unchanged' <<< "$last"
+check "nothing built, probed or swapped" test ! -e "$tmp/built" -a ! -e "$tmp/probed" -a ! -e "$tmp/swapped"
+check "previous kept" test "$(id_of "$R:previous")" = "$B" -a "$(id_of "$R:current")" = "$C"
+
+echo "a rebuild that comes out as the live image moves nothing"
+docker rmi "$R:$(sha)" >/dev/null                  # no sha tag to reuse: the build runs
 touch "$tmp/build-same"; run_deploy; rm -f "$tmp/build-same"
+check "it did build" test -s "$tmp/built"
 check "exits 0" test "$rc" = 0
 check "says unchanged" grep -q '^deploy: OK unchanged' <<< "$last"
 check "previous kept (not overwritten by current)" test "$(id_of "$R:previous")" = "$B" -a "$(id_of "$R:current")" = "$C"

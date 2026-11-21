@@ -276,7 +276,8 @@ docker compose -f infra/compose.yml down    # stop (the geocode cache volume sta
 
 **Deploy and rollback** (`infra/deploy.sh`, its header has every step and exit code): the image
 is built from the commit (`git archive HEAD`; uncommitted changes to tracked files are refused) and
-tagged `gable-maps:<12-char sha>`. It is first started as a throwaway probe on a free port in
+tagged `gable-maps:<12-char sha>` (an existing tag for the commit is reused, so deploying the
+live commit again changes nothing). It is first started as a throwaway probe on a free port in
 127.0.0.1:9000-9099 on the compose network, with the compose file's environment and no geocode
 cache volume, and must answer `/health` and render one PNG; a failed probe leaves 8215 untouched.
 Then `gable-maps:previous` := the old `gable-maps:current`, `current` := the new image, and compose

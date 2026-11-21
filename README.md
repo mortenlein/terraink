@@ -264,13 +264,27 @@ bun run dev                   # the editor alone, with Vite
 ```bash
 cp infra/.env.example infra/.env && chmod 600 infra/.env   # every value may stay empty
 infra/build-tiles.sh                                       # the tile data, once
-docker compose -f infra/compose.yml up -d --build
+infra/deploy.sh                                            # build HEAD, probe it, swap 8215
+infra/deploy.sh --rollback                                 # back to the previous image (again: forward)
+infra/deploy.sh --status                                   # current, previous, what 8215 runs
 curl -s http://127.0.0.1:8215/health
 curl -s -X POST http://127.0.0.1:8215/render -H 'Content-Type: application/json' \
   -d '{"lat":66.3128,"lng":14.1428,"zoom":14,"width":1200,"height":800,"preset":"paper-warm","format":"png"}' \
   -o mo.png
 docker compose -f infra/compose.yml down    # stop (the geocode cache volume stays)
 ```
+
+**Deploy and rollback** (`infra/deploy.sh`, its header has every step and exit code): the image
+is built from the commit (`git archive HEAD`; uncommitted changes to tracked files are refused) and
+tagged `gable-maps:<12-char sha>`. It is first started as a throwaway probe on a free port in
+127.0.0.1:9000-9099 on the compose network, with the compose file's environment and no geocode
+cache volume, and must answer `/health` and render one PNG; a failed probe leaves 8215 untouched.
+Then `gable-maps:previous` := the old `gable-maps:current`, `current` := the new image, and compose
+recreates the container (`image: gable-maps:current`, no `build:` in the compose file, so `up -d`
+always starts the live image and nothing there can overwrite it). 8215 must then answer `/health`,
+run that image id and render; otherwise the old image is put back. Only current + previous are
+kept; other `gable-maps:<sha>` tags and the image pushed out of `previous` are removed. Tests:
+`infra/test-deploy.sh` (stubs and throwaway tags, never the live service).
 
 The image is multi-stage (app build, server dependencies, runtime with Chromium headless
 shell only) and runs as the non-root `bun` user. Compose project `gable-maps`, container

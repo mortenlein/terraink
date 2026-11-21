@@ -3,16 +3,16 @@
 # either, and neither has auth.
 #   infra/build-tiles.sh                          # once: the tile data (infra/tiles/)
 #   infra/refresh-tiles.sh                        # to refresh it under the running service
-#   docker compose -f infra/compose.yml up -d --build
+#   infra/deploy.sh                               # build HEAD, probe it, swap 8215 (--rollback back)
+# The renderer is never built here: deploy.sh builds gable-maps:<sha> from the commit and moves
+# gable-maps:current, so `docker compose -f infra/compose.yml up -d` recreates the live image.
 # Settings in infra/.env (gitignored; template infra/.env.example).
 name: gable-maps
 
 services:
   maps:
-    build:
-      context: ..
-      dockerfile: Dockerfile
-    image: gable-maps:latest
+    image: gable-maps:current
+    pull_policy: never # a local tag only; never look for gable-maps on Docker Hub
     container_name: gable-maps
     restart: unless-stopped
     init: true # reaps Chromium's child processes

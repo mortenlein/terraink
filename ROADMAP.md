@@ -17,10 +17,7 @@ directories, social) are terraink.app's and not ours.
    published map carries no credit (a stored field and a migration would be needed).
 5. Done 2026-11-19: «-gt.», «-vn.», «-v.», «-pl.» joined to a street are spelled out (`JOINED_ABBREVIATIONS`), and the hit filter folds gata/gaten/gate, veien/vei, plassen/plass as Kartverket does; real fixtures per suffix.
 6. Done 2026-11-19: a `sok` with nothing left after the filter is retried once with `fuzzy=true` (`fuzzyHitMatchesQuery`: street within a length-scaled edit distance, number and place exact, two near streets give none); real fixtures both ways.
-7. **Rollback for the renderer image** (3 h): today `compose up --build` overwrites
-   `gable-maps:latest` with no way back. Tag each build with its commit, keep current + previous,
-   and a deploy script that starts the new image on a scratch port, proves one render, then
-   swaps 8215 and can switch back to the previous tag in one command.
+7. Done 2026-11-21: `infra/deploy.sh` builds `gable-maps:<sha>` from the commit, proves `/health` and one render on a scratch-port probe, swaps 8215 via `gable-maps:current` (previous kept), verifies health, image id and a render, and `--rollback` switches back in one command; `infra/test-deploy.sh`.
 8. **Watch Kartverket's notice register** (2 h): poll
    `https://register.geonorge.no/api/register/varsler` for alerts on the address API's record
    (`44eeffdc-…`) and raise an alert, so the 3-month notice reaches us (`docs/kartverket-terms.md`).

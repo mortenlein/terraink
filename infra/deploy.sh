@@ -77,7 +77,7 @@ log() { echo "$(date -u +%FT%TZ) $*"; }
 img_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true; }
 short() { [[ -n "$1" ]] && echo "${1#sha256:}" | cut -c1-12 || echo none; }
 revision() {
-  [[ -n "$1" ]] || { echo -; return; }
+  [[ -n "$(img_id "$1")" ]] || { echo -; return; }
   local r
   r="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null || true)"
   [[ -n "$r" && "$r" != "<no value>" ]] && echo "${r:0:12}" || echo "unknown revision"

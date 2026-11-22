@@ -18,9 +18,12 @@ directories, social) are terraink.app's and not ours.
 5. Done 2026-11-19: «-gt.», «-vn.», «-v.», «-pl.» joined to a street are spelled out (`JOINED_ABBREVIATIONS`), and the hit filter folds gata/gaten/gate, veien/vei, plassen/plass as Kartverket does; real fixtures per suffix.
 6. Done 2026-11-19: a `sok` with nothing left after the filter is retried once with `fuzzy=true` (`fuzzyHitMatchesQuery`: street within a length-scaled edit distance, number and place exact, two near streets give none); real fixtures both ways.
 7. Done 2026-11-21: `infra/deploy.sh` builds `gable-maps:<sha>` from the commit, proves `/health` and one render on a scratch-port probe, swaps 8215 via `gable-maps:current` (previous kept), verifies health, image id and a render, and `--rollback` switches back in one command; `infra/test-deploy.sh`.
-8. **Watch Kartverket's notice register** (2 h): poll
-   `https://register.geonorge.no/api/register/varsler` for alerts on the address API's record
-   (`44eeffdc-…`) and raise an alert, so the 3-month notice reaches us (`docs/kartverket-terms.md`).
+8. Done 2026-11-22 (Morten: «Ja»): `infra/watch-notices.py` reads
+   `https://register.geonorge.no/api/register/varsler` and fails (exit 1) on a new or edited notice
+   about the address API (record `44eeffdc-…`, or the API named in it) until `--ack`; an unreadable
+   or shrunken register fails too (exit 2). Red tests `infra/test-watch-notices.sh` (16, two
+   mutations caught). Scheduled as a lane-daemon job (ashguard's catalog), state in
+   `~/.local/state/gable-maps/notices-seen.json`, seeded 2026-11-22 with the four withdrawn notices.
 9. **Tiles beyond Norway's border** (4 h, needs a disk decision): a render near Svinesund or in
    Finnmark shows only ocean and Natural Earth across the border. Merge Geofabrik's Sweden and
    Finland (osmium extract to a buffer around Norway) into the build input, measure the peak,

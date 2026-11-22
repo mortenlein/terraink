@@ -45,6 +45,13 @@ and nowhere near «complete datasets», which is what the terms warn against. A 
 every prospect from the Business Register, say) is a different use: that is what the download
 is for, and it should not go through this API.
 
+## Watching for the 3-month notice
+
+Since 2026-11-22 `infra/watch-notices.py` reads the notice register daily (a lane-daemon job) and
+fails on any new or edited notice about this API until someone has read it and run `--ack`; the
+daemon sends one alert when that starts. A register it cannot read also fails, so silence means
+the register was read and held nothing new (ROADMAP 8).
+
 ## What we depend on, and the way out
 
 We depend on: the API staying open without a key, its response shape (`adresser[]` with

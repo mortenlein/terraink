@@ -4,12 +4,13 @@
  *   GET  /health          liveness + browser and queue state
  *   GET  /presets         the preset names
  *   POST /render          JSON request -> PNG bytes (see README "Render API")
+ *   POST /land            JSON request -> the land in a box as one SVG path (README, server/land.ts)
  *   GET  /geocode?q=...   address -> coordinates (Kartverket, server/geocode.ts), cached
  *   GET  /reverse?lat=&lng=  coordinates -> nearest address (Kartverket), cached
  *   GET  /tiles/*         the tile service (TILE_URL's origin), for the editor in a browser
  *   GET  /*               the built app (dist/): the editor and render.html
  *
- * Bound to 0.0.0.0 inside the container; the host publishes it on
+ * Bound to 0.0.0.0 inside the container (LISTEN_HOST); the host publishes it on
  * 127.0.0.1 only (infra/compose.yml). There is no auth: nothing outside the
  * host can reach it.
  */
@@ -18,7 +19,9 @@ import path from "node:path";
 import { config } from "./config";
 import { browserState, closeBrowser, queueDepth, render, RenderError } from "./render";
 import { geocode, GeocodeError, reverseGeocode } from "./geocode";
-import { validateRender } from "./validate";
+import { land, LandError, landQueueDepth } from "./land";
+import { TileSourceError } from "./tilejson";
+import { validateLand, validateRender } from "./validate";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -56,13 +59,13 @@ async function proxyTiles(url: URL): Promise<Response> {
 
 const server = Bun.serve({
   port: config.port,
-  hostname: "0.0.0.0",
+  hostname: config.host,
   idleTimeout: 120,
   async fetch(req) {
     const url = new URL(req.url);
     try {
       if (url.pathname === "/health" && req.method === "GET") {
-        return json({ ok: true, browser: browserState(), queue: queueDepth(), tileUrl: config.tileUrl, glyphsUrl: config.glyphsUrl, geocoderUrl: config.geocoderUrl });
+        return json({ ok: true, browser: browserState(), queue: queueDepth(), landQueue: landQueueDepth(), tileUrl: config.tileUrl, glyphsUrl: config.glyphsUrl, geocoderUrl: config.geocoderUrl });
       }
       if (url.pathname === "/presets" && req.method === "GET") {
         const names = (await readdir(config.presetsDir)).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
@@ -87,6 +90,25 @@ const server = Bun.serve({
           headers: { "Content-Type": "image/png", "X-Render-Ms": String(ms), "Cache-Control": "no-store" },
         });
       }
+      if (url.pathname === "/land") {
+        if (req.method !== "POST") return json({ error: "use POST" }, 405);
+        let body: unknown;
+        try {
+          body = await req.json();
+        } catch {
+          return json({ error: "body must be JSON" }, 400);
+        }
+        const v = validateLand(body, config);
+        if (!v.ok) return json({ error: v.error }, 400);
+        const started = Date.now();
+        const { answer, land: drawn, z, tiles, cached } = await land(v.value);
+        const ms = Date.now() - started;
+        console.log(
+          `land ${answer.width}x${answer.height} z${z} ${tiles} tiles lakes:${v.value.lakes} ${cached ? "cached " : ""}${ms}ms ${drawn.pieces} pieces ${answer.points} points ${answer.svg.length}B`,
+        );
+        // Not in the body: the same request gives the same body, drawn or from the cache.
+        return Response.json(answer, { headers: { "X-Land-Ms": String(ms), "X-Land-Cached": String(cached), "Cache-Control": "no-store" } });
+      }
       if (url.pathname === "/geocode") {
         if (req.method !== "GET") return json({ error: "use GET" }, 405);
         const q = url.searchParams.get("q") ?? "";
@@ -104,7 +126,7 @@ const server = Bun.serve({
       if (req.method === "GET" || req.method === "HEAD") return serveStatic(url.pathname);
       return json({ error: "not found" }, 404);
     } catch (err) {
-      if (err instanceof RenderError || err instanceof GeocodeError) {
+      if (err instanceof RenderError || err instanceof GeocodeError || err instanceof LandError || err instanceof TileSourceError) {
         console.warn(`${url.pathname} ${err.status}: ${err.message}`);
         return json({ error: err.message }, err.status);
       }

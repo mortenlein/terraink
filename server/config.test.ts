@@ -24,3 +24,8 @@ test("every base URL can be moved by the environment; empty means the default", 
   expect(loadConfig({ TILE_URL: "", GEOCODER_URL: "" }).tileUrl).toBe(DEFAULT_TILE_URL);
   expect(loadConfig({ GEOCODER_URL: "" }).geocoderUrl).toBe(DEFAULT_GEOCODER_URL);
 });
+
+test("listens on every interface in the container, and where it is told on a host", () => {
+  expect(loadConfig({}).host).toBe("0.0.0.0");
+  expect(loadConfig({ LISTEN_HOST: "127.0.0.1" }).host).toBe("127.0.0.1");
+});

@@ -48,6 +48,8 @@ the app's footer links to it.
 - **Road and place names** (`labels` in a preset): only the road classes and place kinds the
   preset lists, named at most once or twice per image, kept clear of the pin, its label, the
   attribution and the image edges.
+- **Land as a drawing** (`POST /land`, `server/land.ts`): the coastline of a box as one small SVG
+  path without a colour, from the same tiles, for a map that is part of a page.
 - **Self-hosted tiles and glyphs** (`tiles` service, `infra/build-tiles.sh`) and **geocoding
   from Kartverket's address API**, so no render or lookup touches a public map service.
 
@@ -164,6 +166,62 @@ How it is drawn (`src/features/map/infrastructure/labelLayers.ts`, `src/render/m
 - **Only our own hosts.** The render page may reach this server and the tile/glyph hosts and
   nothing else: every other request is aborted and logged (`render: refused requests to …`).
 
+### `POST /land`
+
+```json
+{ "west": 11.60, "south": 66.268, "east": 13.10, "north": 66.632, "width": 1600,
+  "lakes": false, "places": [{ "lat": 66.578467, "lng": 12.691067 }] }
+```
+
+Returns the land inside the box as one drawing. The water is not drawn: it is whatever ground the
+drawing stands on.
+
+```json
+{ "svg": "<svg xmlns=… viewBox=\"0 0 1600 972\" …><desc>© …</desc><path fill=\"currentColor\" d=\"M912.7 969.4l…z\"/></svg>",
+  "width": 1600, "height": 972, "points": 28171,
+  "attribution": "© OpenMapTiles © OpenStreetMap contributors",
+  "places": [{ "x": 72.74, "y": 14.8 }] }
+```
+
+| Field | Rule |
+|---|---|
+| `west`, `east` | numbers in [-180, 180], `west` less than `east` |
+| `south`, `north` | numbers in [-85, 85], `south` less than `north` |
+| `width` | integer in [64, 2400]: the drawing's width in its own units. The height follows from the box (Web Mercator) and must come out at 64 or more |
+| `lakes` | optional boolean, default `false`: cut lakes and wide rivers out of the land too (not swimming pools, nor water in a tunnel). The sea always is |
+| `places` | optional list of at most 200 `{ lat, lng }` inside the box; the answer has them in the same order, in per cent of the drawing: the north-west corner is 0/0, the south-east 100/100. A place outside the box is refused |
+
+- **No colour is set.** The land is `currentColor`, so the page's CSS decides. An open-sea box gives
+  an empty path (`points: 0`), an inland one a rectangle.
+- **The credit must be shown** by whoever shows the drawing: `attribution` is the tiles' own
+  (`MAP_ATTRIBUTION` overrides it), and a source without one is refused, as for `/render`. It is also
+  in the SVG's `<desc>`, so a saved file still says where it came from, but nobody sees it there.
+- **Detail follows the width.** Islands under 0.55 square units and lakes under 2 are left out, and
+  lines are simplified to within 0.28 units (less for a shape that would fold up, such as a
+  breakwater). The zoom is the lowest whose tiles still hold the smallest island at that width, at
+  most the source's own (14); one zoom coarser is used when that would be too many tiles.
+- **Limits:** 400 tiles, 30 s and 300 KB of SVG. Over one of them the answer is 422 with the reason
+  and what to ask for instead; a drawing is never thinned out in silence to fit. So is a box that
+  reaches outside the tiles' bounds, where everything would look like land. Across Norway's border
+  the coast is right, but there are no lakes.
+- The same request gives the same bytes until the tiles are refreshed. Finished drawings are kept on
+  disk (`LAND_CACHE_DIR`, the 200 newest; the key holds the TileJSON, so a refresh starts over).
+  `X-Land-Ms` and `X-Land-Cached` tell how it went.
+
+Errors are JSON `{ "error": "..." }`: 400 for bad input, 422 as above, 502 when the tile source or any
+one tile fails, 503 when more than 10 drawings are waiting or memory ran out.
+
+How it is drawn (`server/landGeometry.ts`): the `water` layer of every tile is cut at the tile's own
+border (plus one sixteenth of a tile step, so that neighbours overlap and no line is left between
+them), and the box minus all of it is the land. Each drawing runs in a process of its own
+(`server/landWorker.ts`, nice 19, first to go if the container runs out of memory), one at a time in
+a queue of its own, so it does not wait for a render or a render for it. Measured on saman
+2026-12-27 at a load of 30 to 75: Lovund as above 0.6 to 1.9 s for 60 tiles, 2431 islands and 200 KB
+(67 KB packed), under 20 ms from the cache; Trondheim (10.30 to 10.55 E, 63.38 to 63.46 N, 1600 wide)
+with the river and lakes 20 KB (8 KB packed). A 2000×1200 3D render took 7.6 to 10.2 s alone and 6.5
+to 12.9 s beside drawings that never stopped. A drawing takes up to 240 MB; the largest render allowed
+beside the largest drawing peaked at 1.35 of the container's 1.5 GiB.
+
 ### `GET /geocode?q=<address>&limit=5`, `GET /reverse?lat=<lat>&lng=<lng>`
 
 ```json
@@ -193,7 +251,7 @@ Answers from Kartverket's open address API (`GEOCODER_URL`, default
 
 ### `GET /health`, `GET /presets`
 
-`/health` → `{ ok, browser: "up" | "idle", queue, tileUrl }`. `/presets` lists the preset names.
+`/health` → `{ ok, browser: "up" | "idle", queue, landQueue, tileUrl, … }`. `/presets` lists the preset names.
 
 `GET /` serves the interactive map editor (the upstream app, de-branded), useful for trying
 styles by hand.
@@ -242,20 +300,22 @@ OpenFreeMap's public planet and public Nominatim.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `3000` | listen port |
+| `LISTEN_HOST` | `0.0.0.0` | listen address; set `127.0.0.1` when it runs outside the container |
 | `TILE_URL` | `http://gable-maps-tiles:3000/norway` | TileJSON URL of an OpenMapTiles-schema vector source |
-| `MAP_ATTRIBUTION` | (from TileJSON) | attribution text drawn on images |
+| `MAP_ATTRIBUTION` | (from TileJSON) | attribution text drawn on images and answered by `/land` |
 | `GLYPHS_URL` | the tile service's `/font/{fontstack}/{range}` | glyph PBF template for map names |
 | `GEOCODER_URL` | `https://api.kartverket.no/adresser/v1` | Kartverket's address API |
 | `TILES_DIR` | `infra/tiles` | compose: where `build-tiles.sh` wrote the tile data |
 | `GEOCODE_CACHE_DIR` | `/data/geocode` in the image | cache directory (a named volume in compose) |
+| `LAND_CACHE_DIR` | `/data/land` in the image | finished `/land` drawings; in the container itself, so each deploy starts empty |
 
 ## Develop
 
 ```bash
 bun install && (cd server && bun install)
 bun run build                 # dist/: the editor and render.html
-PORT=9057 bun server/index.ts # needs a Playwright Chromium (npx playwright install chromium)
-(cd server && bun test)       # input validation, query normalisation, attribution parsing
+LISTEN_HOST=127.0.0.1 PORT=9057 bun server/index.ts # needs a Playwright Chromium (npx playwright install chromium)
+(cd server && bun test)       # input validation, geocoding, labels, land drawings; no live service is asked
 bun run dev                   # the editor alone, with Vite
 ```
 
@@ -299,6 +359,7 @@ shell only) and runs as the non-root `bun` user. Compose project `gable-maps`, c
 - **Tiles**: self-hosted, built with [planetiler](https://github.com/onthegomap/planetiler) and served by [martin](https://martin.maplibre.org/)
 - **Glyphs**: [Noto Sans](https://notofonts.github.io/), SIL Open Font License 1.1
 - **Geocoding**: © [Kartverket](https://www.kartverket.no/), address data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- **Land drawings**: [clipper2-ts](https://github.com/countertype/clipper2-ts), a port of Angus Johnson's Clipper2 (Boost Software License 1.0), and Mapbox's [vector-tile](https://github.com/mapbox/vector-tile-js) (BSD-3-Clause)
 - **Map rendering**: [MapLibre GL JS](https://maplibre.org/), BSD-3-Clause
 - **Fonts**: SIL Open Font License, see [public/licenses/fonts.txt](./public/licenses/fonts.txt)
 

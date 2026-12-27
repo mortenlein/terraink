@@ -19,6 +19,8 @@ export const DEFAULT_GEOCODER_URL = "https://api.kartverket.no/adresser/v1";
 export function loadConfig(env: Record<string, string | undefined> = process.env) {
   return {
     port: Number(env.PORT ?? 3000),
+    /** Every interface inside the container (the host publishes it on 127.0.0.1); on a host, set 127.0.0.1. */
+    host: env.LISTEN_HOST || "0.0.0.0",
     /** The built app (vite build): index.html is the editor, render.html the headless page. */
     distDir: env.DIST_DIR ?? path.join(root, "dist"),
     presetsDir: env.PRESETS_DIR ?? path.join(root, "presets"),
@@ -40,8 +42,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     maxDimension: 2400,
     minDimension: 64,
     renderTimeoutMs: 30_000,
-    /** Renders run one at a time; beyond this many waiting, new requests get 503. */
+    /** Renders run one at a time, and so do land drawings; beyond this many waiting, 503. */
     maxQueue: 10,
+    /** POST /land's limits; over any of them the request is refused with 422 and the reason. */
+    landMaxTiles: 400,
+    landTimeoutMs: 30_000,
+    landMaxBytes: 300 * 1024,
+    landMaxPlaces: 200,
+    landCacheDir: env.LAND_CACHE_DIR ?? path.join(root, ".cache", "land"),
+    /** At most landMaxBytes each, so about 60 MB; the oldest go first. */
+    landCacheFiles: 200,
     chromiumPath: env.CHROMIUM_PATH || undefined,
     userAgent: "gable-maps/0.1 (+https://github.com/mortenlein/terraink)",
   };

@@ -10,7 +10,9 @@ import { chromium, type Browser } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config";
-import { attributionText, resolveView, type RenderInput } from "./validate";
+import { serialQueue } from "./queue";
+import { attributionOf, fetchTileJson } from "./tilejson";
+import { resolveView, type RenderInput } from "./validate";
 
 export class RenderError extends Error {
   constructor(message: string, readonly status: number) {
@@ -75,36 +77,16 @@ let attributionCache: { text: string; at: number } | null = null;
 export async function tileAttribution(): Promise<string> {
   if (config.attributionOverride) return config.attributionOverride;
   if (attributionCache && Date.now() - attributionCache.at < 24 * 3600_000) return attributionCache.text;
-  const res = await fetch(config.tileUrl, { headers: { "User-Agent": config.userAgent } });
-  if (!res.ok) throw new RenderError(`tile source answered ${res.status}`, 502);
-  const tj = (await res.json()) as { attribution?: string };
-  const text = attributionText(tj.attribution ?? "");
-  // A map image without attribution breaks ODbL; refuse rather than guess.
-  if (!text) throw new RenderError("tile source has no attribution; set MAP_ATTRIBUTION", 502);
+  const text = attributionOf((await fetchTileJson()).tileJson);
   attributionCache = { text, at: Date.now() };
   return text;
 }
 
 /* ── Queue: one render at a time ── */
 
-let chain: Promise<unknown> = Promise.resolve();
-let waiting = 0;
+const queue = serialQueue(config.maxQueue, () => new RenderError("render queue is full; retry later", 503));
 
-export function queueDepth(): number {
-  return waiting;
-}
-
-function enqueue<T>(job: () => Promise<T>): Promise<T> {
-  if (waiting >= config.maxQueue) {
-    return Promise.reject(new RenderError("render queue is full; retry later", 503));
-  }
-  waiting++;
-  const run = chain.then(job);
-  chain = run.catch(() => {}).finally(() => {
-    waiting--;
-  });
-  return run;
-}
+export const queueDepth = queue.depth;
 
 /* ── One render ── */
 
@@ -184,5 +166,5 @@ async function renderOnce(input: RenderInput): Promise<{ png: Buffer; ms: number
 }
 
 export function render(input: RenderInput): Promise<{ png: Buffer; ms: number }> {
-  return enqueue(() => renderOnce(input));
+  return queue.run(() => renderOnce(input));
 }

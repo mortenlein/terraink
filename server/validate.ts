@@ -1,4 +1,5 @@
-/** Input validation for POST /render; pure, tested in validate.test.ts. */
+/** Input validation for POST /render and POST /land; pure, tested in validate.test.ts. */
+import { frameOf } from "./landGeometry";
 
 export interface RenderInput {
   lat: number;
@@ -128,6 +129,63 @@ export function resolveView(input: RenderInput, preset: Record<string, unknown>)
   const bearing = input.bearing ?? (presetBearing === null ? 0 : Math.max(-180, Math.min(180, presetBearing)));
   const buildings3d = input.buildings3d ?? render.building3d?.enabled === true;
   return { pitch, bearing, buildings3d };
+}
+
+export interface LandInput {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  /** The drawing's width in its own units; the height follows from the box. */
+  width: number;
+  /** Cut the lakes and wide rivers out of the land too; the sea always is. */
+  lakes: boolean;
+  places: { lat: number; lng: number }[];
+}
+
+export function validateLand(
+  body: unknown,
+  limits: { minDimension: number; maxDimension: number; landMaxPlaces: number },
+): Validated<LandInput> {
+  if (!body || typeof body !== "object") return { ok: false, error: "body must be a JSON object" };
+  const b = body as Record<string, unknown>;
+  const west = num(b.west);
+  const south = num(b.south);
+  const east = num(b.east);
+  const north = num(b.north);
+  const width = num(b.width);
+  for (const [name, v] of [["west", west], ["east", east]] as const) {
+    if (v === null || v < -180 || v > 180) return { ok: false, error: `${name} must be a number in [-180, 180]` };
+  }
+  for (const [name, v] of [["south", south], ["north", north]] as const) {
+    if (v === null || v < -85 || v > 85) return { ok: false, error: `${name} must be a number in [-85, 85]` };
+  }
+  if (west! >= east!) return { ok: false, error: "west must be less than east" };
+  if (south! >= north!) return { ok: false, error: "south must be less than north" };
+  if (width === null || !Number.isInteger(width) || width < limits.minDimension || width > limits.maxDimension) {
+    return { ok: false, error: `width must be an integer in [${limits.minDimension}, ${limits.maxDimension}]` };
+  }
+  const box = { west: west!, south: south!, east: east!, north: north! };
+  const { height } = frameOf(box, width);
+  if (height < limits.minDimension) {
+    return { ok: false, error: `the box is too flat: ${width} wide it is ${height} high, and at least ${limits.minDimension} is needed` };
+  }
+  if (b.lakes !== undefined && b.lakes !== null && typeof b.lakes !== "boolean") return { ok: false, error: "lakes must be a boolean" };
+  const places: LandInput["places"] = [];
+  if (b.places !== undefined && b.places !== null) {
+    if (!Array.isArray(b.places) || b.places.length > limits.landMaxPlaces) {
+      return { ok: false, error: `places must be a list of at most ${limits.landMaxPlaces}` };
+    }
+    for (const [i, place] of b.places.entries()) {
+      const lat = num(place?.lat);
+      const lng = num(place?.lng);
+      if (lat === null || lng === null) return { ok: false, error: `places[${i}] must have lat and lng as numbers` };
+      // A point off the drawing would be a wrong box, seen by nobody until it is on a page.
+      if (lat < box.south || lat > box.north || lng < box.west || lng > box.east) return { ok: false, error: `places[${i}] is outside the box` };
+      places.push({ lat, lng });
+    }
+  }
+  return { ok: true, value: { ...box, width, lakes: b.lakes === true, places } };
 }
 
 /** Geocode cache key: the same address typed differently hits the same entry. */

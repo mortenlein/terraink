@@ -12,7 +12,7 @@ COPY public ./public
 COPY src ./src
 RUN bun run build
 
-# 2. The server's only dependency (playwright-core), production install.
+# 2. The server's own dependencies (server/package.json), production install.
 FROM oven/bun:1.4.2 AS server-deps
 WORKDIR /srv/server
 COPY server/package.json server/bun.lock ./
@@ -23,7 +23,8 @@ FROM oven/bun:1.4.2-slim AS runtime
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     NODE_ENV=production \
     PORT=3000 \
-    GEOCODE_CACHE_DIR=/data/geocode
+    GEOCODE_CACHE_DIR=/data/geocode \
+    LAND_CACHE_DIR=/data/land
 WORKDIR /srv
 COPY --from=server-deps /srv/server/node_modules ./server/node_modules
 RUN bun ./server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium \

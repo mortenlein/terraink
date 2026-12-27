@@ -191,6 +191,8 @@ drawing stands on.
 | `lakes` | optional boolean, default `false`: cut lakes and wide rivers out of the land too (not swimming pools, nor water in a tunnel). The sea always is |
 | `places` | optional list of at most 200 `{ lat, lng }` inside the box; the answer has them in the same order, in per cent of the drawing: the north-west corner is 0/0, the south-east 100/100. A place outside the box is refused |
 
+- **Who uses it:** Gable's map block (GBL-390) asks once a publish and writes the answer as a file; a visitor's
+  page never calls this service.
 - **No colour is set.** The land is `currentColor`, so the page's CSS decides. An open-sea box gives
   an empty path (`points: 0`), an inland one a rectangle.
 - **The credit must be shown** by whoever shows the drawing: `attribution` is the tiles' own
